@@ -21,16 +21,17 @@ struct ContentView: View {
     var body: some View {
         NavigationView {
             Form {
-                Toggle("Bật Dynamic Island", isOn: Binding(
+                Toggle("Bật Mini Island", isOn: Binding(
                     get: { c.on },
                     set: { c.on = $0; Store.save(c); if $0 { start() } }))
                 Section("Vị trí và kích thước") {
                     row("Y-Offset (từ mép trên)", $c.y, 0...90)
                     row("Rộng", $c.w, 80...360)
-                    row("↳ Rộng thêm khi sạc / mở", $c.extraW, 0...80)
+                    row("↳ Dài thêm mỗi bên (sạc / mở)", $c.extraW, 0...80)
                     row("Cao", $c.h, 20...60)
                     row("↳ Cao khi mở rộng", $c.openH, 50...180)
                 }
+                StyleSection(c: $c)
                 FaceSection(c: $c)
                 Section("Cấu hình nhanh") {
                     ForEach(presets, id: \.0) { p in
@@ -50,8 +51,9 @@ struct ContentView: View {
                     Button("Khôi phục mặc định (tắt)", role: .destructive) { c = Cfg() }
                     Button("Respring") { DIRespring() }
                 }
+                Section { Text("Ý tưởng & thiết kế: Toàn Fluter") }
             }
-            .navigationTitle("Dynamic Island")
+            .navigationTitle("Mini Island")
         }
         .onChange(of: c) { Store.save($0) }
         .onAppear { if c.on { start() } }

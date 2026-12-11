@@ -51,7 +51,7 @@ void DIRespring(void) {
 @implementation DIWindow
 + (BOOL)_isSystemWindow { return YES; }
 - (BOOL)_isWindowServerHostingManaged { return NO; }
-- (BOOL)_ignoresHitTest { return YES; }   // chạm xuyên qua
+- (BOOL)_ignoresHitTest { return NO; }   // phải NO để nhận được chạm
 @end
 
 @interface DIHUDDelegate : NSObject <UIApplicationDelegate>
@@ -97,10 +97,10 @@ static int RunHUD(void) {
     UIApplication.sharedApplication.delegate = delegate;
     [UIApplication.sharedApplication _accessibilityInit];
     [NSRunLoop currentRunLoop];
+    DIStartTouch();
     ((void (*)(Boolean))sym("GSEventInitialize"))(0);
     ((void (*)(CFStringRef))sym("GSEventPushRunLoopMode"))(kCFRunLoopDefaultMode);
     [UIApplication.sharedApplication __completeAndRunAsPlugin];
-    DIStartTouch();
 
     // Sau respring, đăng ký lại bằng tiến trình HUD mới
     int token;

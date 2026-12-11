@@ -2,6 +2,8 @@ import SwiftUI
 
 struct Cfg: Codable, Equatable {
     var on = false
+    var shape = 0, clear = false
+    var radius = 18.0
     var extraW = 20.0, openH = 90.0
     var face = 1, eyeColor = 0
     var eyeSize = 12.0, blink = 4.0

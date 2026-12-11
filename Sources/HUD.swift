@@ -16,6 +16,7 @@ struct Item: Equatable {
     var detail = ""
     var app = ""
     var kind = 0   // 1: nhạc, 2: cuộc gọi
+    var side = ""  // chữ bên phải khi viên chỉ kéo dài
 }
 
 final class Live: ObservableObject {
@@ -26,7 +27,9 @@ final class Live: ObservableObject {
     @Published var hidden = false
     @Published var art: UIImage?
     @Published var progress = 0.0
-    @Published var unread = 0
+    @Published var counts = [0, 0, 0]   // gọi nhỡ, tin nhắn, thông báo
+    private var lastApp = ""
+    private var locked = false
     @Published var picture = UIImage(contentsOfFile: Store.imagePath)
     private var ringing = false
     private var timeout: DispatchWorkItem?
@@ -47,10 +50,13 @@ final class Live: ObservableObject {
     // Dùng chung cho vẽ và nhận chạm; neo mép trên nên chỉ nở xuống dưới
     var size: CGSize {
         let w = CGFloat(cfg.w), h = CGFloat(cfg.h)
-        let wide = min(UIScreen.main.bounds.width - 16, w + CGFloat(cfg.extraW))
+        let wide = min(UIScreen.main.bounds.width - 16, w + 2 * CGFloat(cfg.extraW))
         let tall = max(h, CGFloat(cfg.openH))
         if expanded { return CGSize(width: wide, height: tall) }
-        if let e = event, !hidden { return CGSize(width: wide, height: ["bolt.fill", "headphones"].contains(e.icon) ? h : tall) }
+        if let e = event, !hidden {
+            let short = !e.side.isEmpty || e.icon == "headphones"
+            return CGSize(width: wide, height: short ? h : tall)
+        }
         return CGSize(width: w, height: h)
     }
 
@@ -63,7 +69,8 @@ final class Live: ObservableObject {
         }
         watch("com.local.di.quit") { _ in exit(0) }
         watch("com.apple.springboard.lockstate") { [self] s in
-            if s == 0 { show(Item(icon: "lock.open.fill", title: "Đã mở khóa"), for: 1) }
+            if s == 0 && locked { show(Item(icon: "lock.open.fill", title: "Đã mở khóa"), for: 1) }
+            locked = s != 0
         }
         watch("com.apple.springboard.ringerstate") { [self] s in
             show(Item(icon: s == 0 ? "bell.slash.fill" : "bell.fill", title: s == 0 ? "Im lặng" : "Chuông"))
@@ -85,6 +92,7 @@ final class Live: ObservableObject {
 
     private func show(_ i: Item, for seconds: Double = 5) {
         hidden = false
+        if !i.app.isEmpty { lastApp = i.app }
         event = i
         schedule(seconds)
     }
@@ -107,8 +115,9 @@ final class Live: ObservableObject {
     private func tick() {
         let device = UIDevice.current
         let plugged = device.batteryState == .charging || device.batteryState == .full
-        if plugged && !charging {
-            show(Item(icon: "bolt.fill", title: "Đang sạc \(Int(device.batteryLevel * 100))%"), for: 1)
+        if plugged != charging {
+            show(Item(icon: plugged ? "bolt.fill" : "bolt.slash.fill", title: "",
+                      side: "\(Int(device.batteryLevel * 100))%"), for: 1)
         }
         charging = plugged
 
@@ -176,13 +185,16 @@ final class Live: ObservableObject {
         let root = "/var/mobile/Library/UserNotifications"
         let keys = cfg.apps.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         let apps = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
-        var total = 0
-        defer { unread = total }
+        var found = [0, 0, 0]
+        defer { counts = found }
         for app in apps where keys.contains(where: { app.lowercased().contains($0) }) {
             guard let data = FileManager.default.contents(atPath: "\(root)/\(app)/DeliveredNotifications.plist"),
                   let list = (try? NSKeyedUnarchiver.unarchiveTopLevelObjectWithData(data)) as? [[String: Any]]
             else { continue }
-            total += list.count
+            let name = app.lowercased()
+            let isChat = ["mobilesms", "messenger", "zingalo"].contains(where: { name.contains($0) })
+            found[name.contains("mobilephone") ? 0 : (isChat ? 1 : 2)] += list.count
+            if lastApp.isEmpty && !list.isEmpty { lastApp = app }
             for n in list {
                 guard let date = n["AppNotificationCreationDate"] as? Date, date > lastNote else { continue }
                 lastNote = date
@@ -202,37 +214,53 @@ final class Live: ObservableObject {
 
     private func touch(_ info: [AnyHashable: Any]) {
         let p = CGPoint(x: info["x"] as? Double ?? 0, y: info["y"] as? Double ?? 0)
+        let phase = info["phase"] as? Int ?? 2
         let s = size
         let rect = CGRect(x: (UIScreen.main.bounds.width - s.width) / 2, y: CGFloat(cfg.y),
                           width: s.width, height: s.height)
-        if info["down"] as? Bool == true {
+        if phase == 0 {
             guard rect.contains(p) else { expanded = false; return }
             down = p
             schedule()
-            let work = DispatchWorkItem { [self] in
-                hidden = false
-                expanded = true
-                down = nil
-            }
+            press?.cancel()
+            let work = DispatchWorkItem { [self] in hold() }
             press = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
-        } else {
-            press?.cancel()
-            guard let start = down else { return }
-            down = nil
-            if abs(p.x - start.x) > 40 {
-                hidden.toggle()
-                collapse()
-            } else if !expanded {                       // chạm lần 1: mở rộng
-                hidden = false
-                expanded = true
-            } else if p.y > rect.midY && (current?.kind ?? 0) > 0 {
-                control(min(2, max(0, Int((p.x - rect.minX) / (rect.width / 3)))))
-            } else if let app = current?.app, !app.isEmpty {
-                DIOpenApp(app)                          // chạm tiếp: mở app
-                collapse()
-            }
+            return
         }
+        guard let start = down else { return }
+        if phase == 1 {
+            if hypot(p.x - start.x, p.y - start.y) > 15 { press?.cancel() }
+            return
+        }
+        press?.cancel()
+        down = nil
+        if abs(p.x - start.x) > 40 {
+            hidden.toggle()
+            collapse()
+        } else if !expanded {
+            hidden = false
+            expanded = true
+        } else if p.y > rect.midY && (current?.kind ?? 0) > 0 {
+            control(min(2, max(0, Int((p.x - rect.minX) / (rect.width / 3)))))
+        } else {
+            openCurrent()
+        }
+    }
+
+    // Giữ: nhạc thì mở bảng điều khiển, còn lại (hoặc giữ lần nữa) thì mở app
+    private func hold() {
+        down = nil
+        hidden = false
+        schedule()
+        if !expanded && current?.kind == 1 { expanded = true } else { openCurrent() }
+    }
+
+    private func openCurrent() {
+        let app = current?.app ?? (counts == [0, 0, 0] ? "" : lastApp)
+        if app.isEmpty { expanded = true; return }
+        DIOpenApp(app)
+        collapse()
     }
 
     private func control(_ column: Int) {
@@ -246,26 +274,81 @@ final class Live: ObservableObject {
     }
 }
 
+struct IslandShape: Shape {
+    let flat: Bool
+    var radius: CGFloat
+    var animatableData: CGFloat {
+        get { radius }
+        set { radius = newValue }
+    }
+    func path(in r: CGRect) -> Path {
+        let c = min(radius, r.height / 2)
+        return Path(UIBezierPath(roundedRect: r,
+                                 byRoundingCorners: flat ? [.bottomLeft, .bottomRight] : .allCorners,
+                                 cornerRadii: CGSize(width: c, height: c)).cgPath)
+    }
+}
+
+struct Disc: View {
+    let art: UIImage?
+    let size: CGFloat
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0 / 30)) { t in
+            ZStack {
+                Circle().fill(Color.gray)
+                if let art = art {
+                    Image(uiImage: art).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "music.note")
+                }
+                Circle().fill(Color.black).frame(width: size * 0.18, height: size * 0.18)
+            }
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .rotationEffect(.degrees(t.date.timeIntervalSince1970.truncatingRemainder(dividingBy: 6) * 60))
+        }
+    }
+}
+
 struct Island: View {
     @StateObject private var m = Live()
 
     var body: some View {
         let s = m.size
-        return content
-            .frame(width: s.width, height: s.height)
-            .background(Color.black)
-            .clipShape(RoundedRectangle(cornerRadius: min(s.height / 2, 32), style: .continuous))
-            .overlay(split, alignment: .trailing)
-            .overlay(counter, alignment: .leading)
-            .padding(.top, CGFloat(m.cfg.y))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .foregroundColor(.white)
-            .font(.system(size: 12, weight: .semibold))
-            .ignoresSafeArea()
-            .animation(.spring(response: 0.35, dampingFraction: 0.75), value: s)
+        let shape = IslandShape(flat: m.cfg.shape == 1,
+                                radius: m.cfg.shape == 1 ? CGFloat(m.cfg.radius) : min(s.height / 2, 32))
+        return VStack(spacing: 4) {
+            content
+                .shadow(color: .black, radius: m.cfg.clear ? 2 : 0)
+                .frame(width: s.width, height: s.height)
+                .background(shape.fill(Color.black.opacity(m.cfg.clear ? 0.01 : 1)))
+                .clipShape(shape)
+                .overlay(split, alignment: .trailing)
+            bubbles
+        }
+        .padding(.top, CGFloat(m.cfg.y))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .foregroundColor(.white)
+        .font(.system(size: 12, weight: .semibold))
+        .ignoresSafeArea()
+        .animation(.spring(response: 0.35, dampingFraction: 0.75), value: s)
     }
 
-    // Tự tách đôi khi có 2 tác vụ cùng chạy
+    @ViewBuilder private var bubbles: some View {
+        if !m.expanded && m.event == nil {
+            HStack(spacing: 6) {
+                ForEach(0..<3) { i in
+                    if m.counts[i] > 0 {
+                        Label("\(m.counts[i])", systemImage: ["phone.fill", "message.fill", "bell.fill"][i])
+                            .padding(.horizontal, 7)
+                            .frame(height: 22)
+                            .background(Capsule().fill(Color.black))
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var split: some View {
         if !m.expanded && m.event == nil && !m.hidden && m.items.count > 1 {
             Image(systemName: m.items[1].icon)
@@ -275,49 +358,57 @@ struct Island: View {
         }
     }
 
-    // Số thông báo đang chờ
-    @ViewBuilder private var counter: some View {
-        if m.unread > 0 && m.current == nil {
-            Text("\(m.unread)")
-                .padding(.horizontal, 5)
-                .background(Capsule().fill(Color.red))
-                .padding(.leading, 8)
-        }
-    }
-
     @ViewBuilder private var content: some View {
         if let i = m.current {
-            VStack(spacing: 6) {
+            if !i.side.isEmpty {
                 HStack {
-                    if m.expanded, i.kind == 1, let art = m.art {
-                        Image(uiImage: art).resizable().frame(width: 32, height: 32).cornerRadius(8)
-                    } else {
-                        Image(systemName: i.icon).foregroundColor(.green)
-                    }
-                    VStack(alignment: .leading) {
-                        Text(i.title)
-                        if !i.detail.isEmpty && (m.expanded || m.event != nil) {
-                            Text(i.detail).foregroundColor(.gray)
-                        }
-                    }
-                    .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if i.kind > 0 { Wave() }
+                    Image(systemName: i.icon).foregroundColor(i.icon == "bolt.fill" ? .green : .orange)
+                    Spacer()
+                    Text(i.side)
                 }
-                if m.expanded && i.kind > 0 {
-                    if i.kind == 1 { ProgressView(value: m.progress).tint(.white) }
-                    HStack {
-                        ForEach(i.kind == 1 ? ["backward.fill", "playpause.fill", "forward.fill"]
-                                            : ["mic.slash.fill", "waveform", "phone.down.fill"], id: \.self) {
-                            Image(systemName: $0).font(.title2).frame(maxWidth: .infinity)
-                        }
-                    }
+                .padding(.horizontal, 8)
+            } else if i.kind == 1 && !m.expanded {
+                HStack {
+                    Disc(art: m.art, size: CGFloat(m.cfg.h) - 8)
+                    Spacer()
+                    Wave()
                 }
+                .padding(.horizontal, 8)
+            } else {
+                full(i)
             }
-            .padding(.horizontal, 14)
         } else {
             IdleFace(cfg: m.cfg, image: m.picture)
         }
+    }
+
+    private func full(_ i: Item) -> some View {
+        VStack(spacing: 6) {
+            HStack {
+                if m.expanded, i.kind == 1, let art = m.art {
+                    Image(uiImage: art).resizable().frame(width: 32, height: 32).cornerRadius(8)
+                } else {
+                    Image(systemName: i.icon).foregroundColor(.green)
+                }
+                VStack(alignment: .leading) {
+                    Text(i.title)
+                    if !i.detail.isEmpty { Text(i.detail).foregroundColor(.gray) }
+                }
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                if i.kind > 0 { Wave() }
+            }
+            if m.expanded && i.kind > 0 {
+                if i.kind == 1 { ProgressView(value: m.progress).tint(.white) }
+                HStack {
+                    ForEach(i.kind == 1 ? ["backward.fill", "playpause.fill", "forward.fill"]
+                                        : ["mic.slash.fill", "waveform", "phone.down.fill"], id: \.self) {
+                        Image(systemName: $0).font(.title2).frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
     }
 }
 

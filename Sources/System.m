@@ -13,6 +13,9 @@
 - (BOOL)isTouchDown;
 - (BOOL)isLift;
 - (BOOL)isCancel;
+- (BOOL)isMove;
+- (BOOL)isInRange;
+- (BOOL)isInRangeLift;
 - (BOOL)openApplicationWithBundleID:(NSString *)b;
 - (NSArray *)currentAudioAndVideoCalls;
 - (void)disconnectAllCalls;
@@ -27,12 +30,12 @@ static void load(NSString *n) {
 
 static void DITouch(void *a, void *b, void *c, void *event) {
     DIPrivate *r = [cls(@"AXEventRepresentation") representationWithHIDEvent:event hidStreamIdentifier:@"UIApplicationEvents"];
-    BOOL down = [r isTouchDown];
-    if (!down && !([r isLift] || [r isCancel])) return;
+    int phase = [r isTouchDown] ? 0 : [r isMove] ? 1 : ([r isLift] || [r isCancel] || [r isInRange] || [r isInRangeLift]) ? 2 : -1;
+    if (phase < 0) return;
     CGPoint p = [r location];
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter postNotificationName:@"DITouch" object:nil
-            userInfo:@{ @"x": @(p.x), @"y": @(p.y), @"down": @(down) }];
+            userInfo:@{ @"x": @(p.x), @"y": @(p.y), @"phase": @(phase) }];
     });
 }
 

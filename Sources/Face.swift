@@ -16,8 +16,8 @@ struct IdleFace: View {
                 eyes
             } else if cfg.face == 3, let image = image {
                 Image(uiImage: image).resizable().scaledToFill()
-                    .frame(width: CGFloat(cfg.h) * 2, height: CGFloat(cfg.h) - 6)
-                    .clipShape(Capsule())
+                    .frame(width: CGFloat(cfg.w), height: CGFloat(cfg.h))
+                    .clipped()
             }
         }
     }
@@ -62,6 +62,8 @@ struct FaceSection: View {
                 Slider(value: $c.blink, in: 1...10, step: 1)
             }
             if c.face == 3 {
+                let scale = Double(UIScreen.main.scale)
+                Text("Ảnh cần: \(Int(c.w)) × \(Int(c.h)) pt = \(Int(c.w * scale)) × \(Int(c.h * scale)) px")
                 Button("Chọn ảnh") { picking = true }
                     .sheet(isPresented: $picking) { PhotoPicker(done: save) }
             }
@@ -69,7 +71,7 @@ struct FaceSection: View {
     }
 
     private func save(_ image: UIImage) {
-        let size = CGSize(width: 300, height: 300 * image.size.height / max(1, image.size.width))
+        let size = CGSize(width: 400, height: 400 * image.size.height / max(1, image.size.width))
         let data = UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 0.8) { _ in
             image.draw(in: CGRect(origin: .zero, size: size))
         }
@@ -99,6 +101,29 @@ struct PhotoPicker: UIViewControllerRepresentable {
             results.first?.itemProvider.loadObject(ofClass: UIImage.self) { [done] object, _ in
                 if let image = object as? UIImage { DispatchQueue.main.async { done(image) } }
             }
+        }
+    }
+}
+
+struct StyleSection: View {
+    @Binding var c: Cfg
+
+    var body: some View {
+        Section("Kiểu dáng") {
+            Picker("Hình dạng", selection: $c.shape) {
+                Text("Viên thuốc").tag(0)
+                Text("Vuông trên, tròn dưới").tag(1)
+            }
+            .pickerStyle(.segmented)
+            if c.shape == 1 {
+                Text("Bo góc: \(Int(c.radius)) pt")
+                Slider(value: $c.radius, in: 0...45, step: 1)
+            }
+            Picker("Nền", selection: $c.clear) {
+                Text("Đen").tag(false)
+                Text("Trong suốt").tag(true)
+            }
+            .pickerStyle(.segmented)
         }
     }
 }
