@@ -18,4 +18,5 @@
   <key>com.apple.telephonyutilities.callservicesd</key><array><string>access-calls</string><string>modify-calls</string></array>
   <key>com.apple.private.hid.client.event-dispatch</key><true/>
   <key>com.apple.private.hid.client.event-filter</key><true/>
+  <key>com.apple.private.coreservices.canmaplsdatabase</key><true/>
 </dict></plist>

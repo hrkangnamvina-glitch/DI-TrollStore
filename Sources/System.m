@@ -13,6 +13,10 @@
 - (BOOL)isTouchDown;
 - (BOOL)isLift;
 - (BOOL)isCancel;
+- (NSArray *)allInstalledApplications;
+- (NSString *)applicationIdentifier;
+- (NSString *)localizedName;
+- (NSString *)applicationType;
 - (BOOL)isMove;
 - (BOOL)isInRange;
 - (BOOL)isInRangeLift;
@@ -21,6 +25,10 @@
 - (void)disconnectAllCalls;
 - (BOOL)isUplinkMuted;
 - (void)setUplinkMuted:(BOOL)m;
+@end
+
+@interface UIImage (DIIcon)
++ (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)b format:(int)f scale:(CGFloat)s;
 @end
 
 static id cls(NSString *n) { return NSClassFromString(n); }
@@ -68,4 +76,18 @@ BOOL DIHotspot(void) {   // bridge100 xuất hiện khi có máy đang dùng Hot
         if (!strncmp(i->ifa_name, "bridge", 6) && i->ifa_addr && i->ifa_addr->sa_family == AF_INET) on = YES;
     freeifaddrs(list);
     return on;
+}
+
+NSArray<NSDictionary<NSString *, id> *> *DIInstalledApps(void) {
+    NSArray *system = @[@"com.apple.mobilephone", @"com.apple.MobileSMS", @"com.apple.mobilemail", @"com.apple.facetime",
+                        @"com.apple.Maps", @"com.apple.mobilecal", @"com.apple.reminders"];
+    NSMutableArray *out = [NSMutableArray array];
+    DIPrivate *workspace = [cls(@"LSApplicationWorkspace") defaultWorkspace];
+    for (DIPrivate *app in [workspace allInstalledApplications]) {
+        NSString *bid = [app applicationIdentifier], *name = [app localizedName];
+        if (!bid || !name || !([[app applicationType] isEqualToString:@"User"] || [system containsObject:bid])) continue;
+        UIImage *icon = [UIImage _applicationIconImageForBundleIdentifier:bid format:2 scale:UIScreen.mainScreen.scale];
+        [out addObject:icon ? @{ @"id": bid, @"name": name, @"icon": icon } : @{ @"id": bid, @"name": name }];
+    }
+    return out;
 }

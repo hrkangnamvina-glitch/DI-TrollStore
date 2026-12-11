@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+NSArray<NSDictionary<NSString *, id> *> *DIInstalledApps(void);
 #import <notify.h>
 void DIStartTouch(void);
 void DIOpenApp(NSString *bundleID);

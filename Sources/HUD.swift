@@ -29,7 +29,6 @@ final class Live: ObservableObject {
     @Published var progress = 0.0
     @Published var counts = [0, 0, 0]   // gọi nhỡ, tin nhắn, thông báo
     private var lastApp = ""
-    private var locked = false
     @Published var picture = UIImage(contentsOfFile: Store.imagePath)
     private var ringing = false
     private var timeout: DispatchWorkItem?
@@ -68,10 +67,6 @@ final class Live: ObservableObject {
             if !cfg.on { exit(0) }
         }
         watch("com.local.di.quit") { _ in exit(0) }
-        watch("com.apple.springboard.lockstate") { [self] s in
-            if s == 0 && locked { show(Item(icon: "lock.open.fill", title: "Đã mở khóa"), for: 1) }
-            locked = s != 0
-        }
         watch("com.apple.springboard.ringerstate") { [self] s in
             show(Item(icon: s == 0 ? "bell.slash.fill" : "bell.fill", title: s == 0 ? "Im lặng" : "Chuông"))
         }
@@ -180,14 +175,15 @@ final class Live: ObservableObject {
         }
     }
 
-    // Chỉ đọc app khớp từ khóa; dữ liệu chỉ hiển thị, không lưu, không gửi đi
+    // Chỉ đọc app đã chọn; dữ liệu chỉ hiển thị, không lưu, không gửi đi
     private func readNotes() {
         let root = "/var/mobile/Library/UserNotifications"
-        let keys = cfg.apps.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        let chosen = Set(cfg.selected.map { $0.lowercased() })
+        let since = lastNote
         let apps = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
         var found = [0, 0, 0]
         defer { counts = found }
-        for app in apps where keys.contains(where: { app.lowercased().contains($0) }) {
+        for app in apps where chosen.contains(app.lowercased()) {
             guard let data = FileManager.default.contents(atPath: "\(root)/\(app)/DeliveredNotifications.plist"),
                   let list = (try? NSKeyedUnarchiver.unarchiveTopLevelObjectWithData(data)) as? [[String: Any]]
             else { continue }
@@ -196,8 +192,8 @@ final class Live: ObservableObject {
             found[name.contains("mobilephone") ? 0 : (isChat ? 1 : 2)] += list.count
             if lastApp.isEmpty && !list.isEmpty { lastApp = app }
             for n in list {
-                guard let date = n["AppNotificationCreationDate"] as? Date, date > lastNote else { continue }
-                lastNote = date
+                guard let date = n["AppNotificationCreationDate"] as? Date, date > since else { continue }
+                lastNote = max(lastNote, date)
                 let title = n["AppNotificationTitle"] as? String ?? "Thông báo"
                 let body = n["AppNotificationMessage"] as? String ?? ""
                 var icon = "bell.fill"

@@ -38,8 +38,10 @@ struct ContentView: View {
                         Button(p.0) { c.y = p.1; c.w = p.2; c.h = p.3 }
                     }
                 }
-                Section("App được hiện thông báo (từ khóa)") {
-                    TextField("grab,shopee", text: $c.apps).autocapitalization(.none)
+                Section("Thông báo") {
+                    NavigationLink(destination: AppPicker(selected: $c.selected)) {
+                        Text("Chọn app nhận thông báo (\(c.selected.count))")
+                    }
                 }
                 Section("Hẹn giờ") {
                     ForEach([1, 5, 10], id: \.self) { m in
@@ -51,7 +53,10 @@ struct ContentView: View {
                     Button("Khôi phục mặc định (tắt)", role: .destructive) { c = Cfg() }
                     Button("Respring") { DIRespring() }
                 }
-                Section { Text("Ý tưởng & thiết kế: Toàn Fluter") }
+                Section {
+                    Text("Ý tưởng & thiết kế: Toàn Fluter")
+                    Text("Phiên bản \(info("CFBundleShortVersionString")) (build \(info("CFBundleVersion")))")
+                }
             }
             .navigationTitle("Mini Island")
         }
@@ -64,6 +69,10 @@ struct ContentView: View {
             Text("\(title): \(v.wrappedValue, specifier: "%.1f") pt")
             Slider(value: v, in: range, step: 0.5)
         }
+    }
+
+    private func info(_ key: String) -> String {
+        Bundle.main.infoDictionary?[key] as? String ?? "?"
     }
 
     private func start() {
