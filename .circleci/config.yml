@@ -9,46 +9,28 @@ jobs:
           name: Cài đặt XcodeGen và ldid
           command: brew install xcodegen ldid
       - run:
-          name: Tự động tăng Version và biên dịch .ipa
+          name: Biên dịch và đóng gói chuẩn .ipa
           command: |
             APP_VER="1.0.${CIRCLE_BUILD_NUM}"
-            echo "Phiên bản build mới: $APP_VER"
-            
             if [ -f "project.yml" ]; then
               sed -i '' "s/MARKETING_VERSION:.*/MARKETING_VERSION: $APP_VER/g" project.yml
               sed -i '' "s/CURRENT_PROJECT_VERSION:.*/CURRENT_PROJECT_VERSION: $CIRCLE_BUILD_NUM/g" project.yml
             fi
-
-            # Sửa lỗi thiếu mkdir -p Payload bên trong build.sh (nếu có) trước khi chạy
-            if [ -f "build.sh" ]; then
-              sed -i '' 's|cp -r .*Payload/DI.app|mkdir -p Payload \&\& cp -r build/Release-iphoneos/DI.app Payload/DI.app|g' build.sh
-              chmod +x build.sh
-              ./build.sh || true
-            fi
-
+            chmod +x build.sh
+            ./build.sh
             APP_PATH=$(find build -name "*.app" | head -n 1)
             if [ -z "$APP_PATH" ]; then
-              echo "Không tìm thấy file .app!"
-              exit 1
+              APP_PATH=$(find . -maxdepth 3 -name "*.app" | head -n 1)
             fi
-
-            if [ -f "$APP_PATH/Info.plist" ]; then
-              /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VER" "$APP_PATH/Info.plist" || true
-              /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $CIRCLE_BUILD_NUM" "$APP_PATH/Info.plist" || true
-            fi
-
-            if [ -f "entitlements.plist" ]; then
-              ldid -Sentitlements.plist "$APP_PATH"
-            fi
-
-            rm -rf Payload output_ipa *.tipa *.ipa
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VER" "$APP_PATH/Info.plist" || true
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $CIRCLE_BUILD_NUM" "$APP_PATH/Info.plist" || true
+            ldid -Sentitlements.plist "$APP_PATH"
+            rm -rf Payload output_ipa
             mkdir -p Payload output_ipa
             cp -r "$APP_PATH" Payload/
-            zip -qr "output_ipa/DynamicIsland_v${APP_VER}.ipa" Payload
+            zip -qry "output_ipa/DynamicIsland_v${APP_VER}.ipa" Payload
       - store_artifacts:
           path: output_ipa
-          destination: ipa
-
 workflows:
   build-workflow:
     jobs:
