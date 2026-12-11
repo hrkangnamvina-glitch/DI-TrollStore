@@ -26,6 +26,10 @@ final class Live: ObservableObject {
     @Published var hidden = false
     @Published var art: UIImage?
     @Published var progress = 0.0
+    @Published var unread = 0
+    @Published var picture = UIImage(contentsOfFile: Store.imagePath)
+    private var ringing = false
+    private var timeout: DispatchWorkItem?
 
     private var music: Item?
     private var musicApp = "com.apple.Music"
@@ -40,15 +44,13 @@ final class Live: ObservableObject {
 
     var current: Item? { hidden ? nil : (event ?? items.first) }
 
-    // Dùng chung cho vẽ và nhận chạm. Luôn neo mép trên nên chỉ nở xuống dưới.
+    // Dùng chung cho vẽ và nhận chạm; neo mép trên nên chỉ nở xuống dưới
     var size: CGSize {
-        let full = UIScreen.main.bounds.width - 24
         let w = CGFloat(cfg.w), h = CGFloat(cfg.h)
-        if expanded { return CGSize(width: min(full, 360), height: 130) }
-        if let e = event, !hidden {
-            let text = CGFloat(max(e.title.count, e.detail.count)) * 7 + 70
-            return CGSize(width: min(full, max(w, text)), height: e.detail.isEmpty ? h : h + 18)
-        }
+        let wide = min(UIScreen.main.bounds.width - 16, w + CGFloat(cfg.extraW))
+        let tall = max(h, CGFloat(cfg.openH))
+        if expanded { return CGSize(width: wide, height: tall) }
+        if let e = event, !hidden { return CGSize(width: wide, height: ["bolt.fill", "headphones"].contains(e.icon) ? h : tall) }
         return CGSize(width: w, height: h)
     }
 
@@ -56,11 +58,12 @@ final class Live: ObservableObject {
         UIDevice.current.isBatteryMonitoringEnabled = true
         watch("com.local.di.reload") { [self] _ in
             cfg = Store.load()
+            picture = UIImage(contentsOfFile: Store.imagePath)
             if !cfg.on { exit(0) }
         }
         watch("com.local.di.quit") { _ in exit(0) }
         watch("com.apple.springboard.lockstate") { [self] s in
-            if s == 0 { show(Item(icon: "lock.open.fill", title: "Đã mở khóa")) }
+            if s == 0 { show(Item(icon: "lock.open.fill", title: "Đã mở khóa"), for: 1) }
         }
         watch("com.apple.springboard.ringerstate") { [self] s in
             show(Item(icon: s == 0 ? "bell.slash.fill" : "bell.fill", title: s == 0 ? "Im lặng" : "Chuông"))
@@ -80,12 +83,23 @@ final class Live: ObservableObject {
         }
     }
 
-    private func show(_ i: Item) {
+    private func show(_ i: Item, for seconds: Double = 5) {
         hidden = false
         event = i
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [self] in
-            if event == i { event = nil }
-        }
+        schedule(seconds)
+    }
+
+    private func collapse() {
+        expanded = false
+        event = nil
+    }
+
+    // 5 giây không tương tác thì thu về kích thước đã cài
+    private func schedule(_ seconds: Double = 5) {
+        timeout?.cancel()
+        let work = DispatchWorkItem { [self] in collapse() }
+        timeout = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
     private func clock(_ s: Int) -> String { String(format: "%d:%02d", s / 60, s % 60) }
@@ -94,22 +108,29 @@ final class Live: ObservableObject {
         let device = UIDevice.current
         let plugged = device.batteryState == .charging || device.batteryState == .full
         if plugged && !charging {
-            show(Item(icon: "bolt.fill", title: "Đang sạc \(Int(device.batteryLevel * 100))%"))
+            show(Item(icon: "bolt.fill", title: "Đang sạc \(Int(device.batteryLevel * 100))%"), for: 1)
         }
         charging = plugged
 
         let out = AVAudioSession.sharedInstance().currentRoute.outputs.first
-        let bt = out?.portType == .bluetoothA2DP ? (out?.portName ?? "") : ""
-        if !bt.isEmpty && bt != route { show(Item(icon: "headphones", title: bt)) }
+        let bt = out?.portType == .bluetoothA2DP || out?.portType == .headphones ? (out?.portName ?? "") : ""
+        if !bt.isEmpty && bt != route { show(Item(icon: "headphones", title: bt), for: 1) }
         route = bt
 
         var list: [Item] = []
         if let c = calls.calls.first(where: { !$0.hasEnded }) {
+            let incoming = !c.isOutgoing && !c.hasConnected
+            if incoming && !ringing {
+                show(Item(icon: "phone.fill", title: "Cuộc gọi đến", app: "com.apple.mobilephone", kind: 2))
+            }
+            ringing = incoming
             if c.hasConnected && callStart == nil { callStart = Date() }
             let sec = Int(Date().timeIntervalSince(callStart ?? Date()))
             list.append(Item(icon: "phone.fill", title: c.hasConnected ? clock(sec) : "Đang kết nối",
                              app: "com.apple.mobilephone", kind: 2))
         } else {
+            if ringing { show(Item(icon: "phone.arrow.down.left", title: "Cuộc gọi nhỡ", app: "com.apple.mobilephone")) }
+            ringing = false
             callStart = nil
         }
         let left = Int(cfg.end - Date().timeIntervalSince1970)
@@ -155,10 +176,13 @@ final class Live: ObservableObject {
         let root = "/var/mobile/Library/UserNotifications"
         let keys = cfg.apps.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         let apps = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
+        var total = 0
+        defer { unread = total }
         for app in apps where keys.contains(where: { app.lowercased().contains($0) }) {
             guard let data = FileManager.default.contents(atPath: "\(root)/\(app)/DeliveredNotifications.plist"),
                   let list = (try? NSKeyedUnarchiver.unarchiveTopLevelObjectWithData(data)) as? [[String: Any]]
             else { continue }
+            total += list.count
             for n in list {
                 guard let date = n["AppNotificationCreationDate"] as? Date, date > lastNote else { continue }
                 lastNote = date
@@ -184,6 +208,7 @@ final class Live: ObservableObject {
         if info["down"] as? Bool == true {
             guard rect.contains(p) else { expanded = false; return }
             down = p
+            schedule()
             let work = DispatchWorkItem { [self] in
                 hidden = false
                 expanded = true
@@ -195,14 +220,17 @@ final class Live: ObservableObject {
             press?.cancel()
             guard let start = down else { return }
             down = nil
-            if abs(p.x - start.x) > 40 {          // vuốt ngang: ẩn / hiện lại
+            if abs(p.x - start.x) > 40 {
                 hidden.toggle()
-                event = nil
-                expanded = false
-            } else if expanded {                   // nửa dưới: 3 nút
-                if p.y > rect.midY { control(min(2, max(0, Int((p.x - rect.minX) / (rect.width / 3))))) }
+                collapse()
+            } else if !expanded {                       // chạm lần 1: mở rộng
+                hidden = false
+                expanded = true
+            } else if p.y > rect.midY && (current?.kind ?? 0) > 0 {
+                control(min(2, max(0, Int((p.x - rect.minX) / (rect.width / 3)))))
             } else if let app = current?.app, !app.isEmpty {
-                DIOpenApp(app)
+                DIOpenApp(app)                          // chạm tiếp: mở app
+                collapse()
             }
         }
     }
@@ -228,6 +256,7 @@ struct Island: View {
             .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: min(s.height / 2, 32), style: .continuous))
             .overlay(split, alignment: .trailing)
+            .overlay(counter, alignment: .leading)
             .padding(.top, CGFloat(m.cfg.y))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .foregroundColor(.white)
@@ -246,12 +275,22 @@ struct Island: View {
         }
     }
 
+    // Số thông báo đang chờ
+    @ViewBuilder private var counter: some View {
+        if m.unread > 0 && m.current == nil {
+            Text("\(m.unread)")
+                .padding(.horizontal, 5)
+                .background(Capsule().fill(Color.red))
+                .padding(.leading, 8)
+        }
+    }
+
     @ViewBuilder private var content: some View {
         if let i = m.current {
-            VStack(spacing: 10) {
+            VStack(spacing: 6) {
                 HStack {
                     if m.expanded, i.kind == 1, let art = m.art {
-                        Image(uiImage: art).resizable().frame(width: 40, height: 40).cornerRadius(8)
+                        Image(uiImage: art).resizable().frame(width: 32, height: 32).cornerRadius(8)
                     } else {
                         Image(systemName: i.icon).foregroundColor(.green)
                     }
@@ -276,6 +315,8 @@ struct Island: View {
                 }
             }
             .padding(.horizontal, 14)
+        } else {
+            IdleFace(cfg: m.cfg, image: m.picture)
         }
     }
 }

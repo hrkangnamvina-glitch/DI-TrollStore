@@ -27,8 +27,11 @@ struct ContentView: View {
                 Section("Vị trí và kích thước") {
                     row("Y-Offset (từ mép trên)", $c.y, 0...90)
                     row("Rộng", $c.w, 80...360)
+                    row("↳ Rộng thêm khi sạc / mở", $c.extraW, 0...80)
                     row("Cao", $c.h, 20...60)
+                    row("↳ Cao khi mở rộng", $c.openH, 50...180)
                 }
+                FaceSection(c: $c)
                 Section("Cấu hình nhanh") {
                     ForEach(presets, id: \.0) { p in
                         Button(p.0) { c.y = p.1; c.w = p.2; c.h = p.3 }
@@ -37,7 +40,6 @@ struct ContentView: View {
                 Section("App được hiện thông báo (từ khóa)") {
                     TextField("grab,shopee", text: $c.apps).autocapitalization(.none)
                 }
-                NativeSection { c.on = false; Store.save(c) }
                 Section("Hẹn giờ") {
                     ForEach([1, 5, 10], id: \.self) { m in
                         Button("\(m) phút") { c.end = Date().timeIntervalSince1970 + Double(m * 60) }
