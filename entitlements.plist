@@ -10,4 +10,10 @@
   <key>com.apple.QuartzCore.displayable-context</key><true/>
   <key>com.apple.QuartzCore.secure-mode</key><true/>
   <key>com.apple.backboard.client</key><true/>
+  <key>com.apple.private.hid.client.event-monitor</key><true/>
+  <key>com.apple.private.hid.client.service-protected</key><true/>
+  <key>com.apple.private.hid.manager.client</key><true/>
+  <key>com.apple.frontboard.launchapplications</key><true/>
+  <key>com.apple.mediaremote.set-playback-state</key><true/>
+  <key>com.apple.telephonyutilities.callservicesd</key><array><string>access-calls</string><string>modify-calls</string></array>
 </dict></plist>

@@ -100,6 +100,7 @@ static int RunHUD(void) {
     ((void (*)(Boolean))sym("GSEventInitialize"))(0);
     ((void (*)(CFStringRef))sym("GSEventPushRunLoopMode"))(kCFRunLoopDefaultMode);
     [UIApplication.sharedApplication __completeAndRunAsPlugin];
+    DIStartTouch();
 
     // Sau respring, đăng ký lại bằng tiến trình HUD mới
     int token;

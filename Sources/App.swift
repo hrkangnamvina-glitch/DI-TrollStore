@@ -34,6 +34,9 @@ struct ContentView: View {
                         Button(p.0) { c.y = p.1; c.w = p.2; c.h = p.3 }
                     }
                 }
+                Section("App được hiện thông báo (từ khóa)") {
+                    TextField("grab,shopee", text: $c.apps).autocapitalization(.none)
+                }
                 Section("Hẹn giờ") {
                     ForEach([1, 5, 10], id: \.self) { m in
                         Button("\(m) phút") { c.end = Date().timeIntervalSince1970 + Double(m * 60) }

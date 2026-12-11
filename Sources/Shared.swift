@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Cfg: Codable, Equatable {
     var on = false
+    var apps = "grab,shopee,google.maps,xyz.be,gsm"
     var y = 35.0, w = 160.0, h = 34.0
     var end = 0.0   // thời điểm hẹn giờ kết thúc
 }
