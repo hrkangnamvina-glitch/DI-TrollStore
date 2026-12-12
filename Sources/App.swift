@@ -21,9 +21,10 @@ struct ContentView: View {
     var body: some View {
         NavigationView {
             Form {
-                Toggle("Bật Mini Island", isOn: Binding(
+                previewSection
+                Toggle(Store.privileged ? "Bật Mini Island" : "Bật cửa sổ nổi (PiP)", isOn: Binding(
                     get: { c.on },
-                    set: { c.on = $0; Store.save(c); if $0 { start() } }))
+                    set: { toggle($0) }))
                 Section("Vị trí và kích thước") {
                     row("Y-Offset (từ mép trên)", $c.y, 0...90)
                     row("Rộng", $c.w, 80...360)
@@ -55,19 +56,59 @@ struct ContentView: View {
                 }
                 Section {
                     Text("Ý tưởng & thiết kế: Toàn Fluter")
+                    Text(Store.privileged ? "Chế độ: TrollStore (đầy đủ)" : "Chế độ: PiP (ESign)")
                     Text("Phiên bản \(info("CFBundleShortVersionString")) (build \(info("CFBundleVersion")))")
                 }
             }
             .navigationTitle("Mini Island")
         }
-        .onChange(of: c) { Store.save($0) }
-        .onAppear { if c.on { start() } }
+        .onChange(of: c) {
+            Store.save($0)
+            PipIsland.shared.cfg = $0
+            NotificationCenter.default.post(name: .init("DIDemo"), object: $0)
+        }
+        .onAppear {
+            if c.on { if Store.privileged { start() } else { PipIsland.shared.start(c) } }
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .init("DIDemo"), object: c) }
+        }
     }
 
     private func row(_ title: String, _ v: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
         VStack(alignment: .leading) {
             Text("\(title): \(v.wrappedValue, specifier: "%.1f") pt")
             Slider(value: v, in: range, step: 0.5)
+        }
+    }
+
+    private var previewSection: some View {
+        Section("Xem thử ngay trong app") {
+            if !Store.privileged {
+                Text("Chế độ PiP (iOS 17+ / ESign)").foregroundColor(.orange)
+                PipHost().frame(height: 100).listRowBackground(Color.gray.opacity(0.25))
+            }
+            Island(preview: true).frame(height: 140).listRowBackground(Color.gray.opacity(0.25))
+            Button("Cắm sạc") { demo(Item(icon: "bolt.fill", title: "", side: "80%")) }
+            Button("Im lặng") { demo(Item(icon: "bell.slash.fill", title: "", side: "Im lặng")) }
+            Button("Pin yếu") { demo(Item(icon: "battery.25", title: "Pin yếu", side: "20%")) }
+            Button("Thông báo") { demo(Item(icon: "bell.fill", title: "Tin nhắn mới", detail: "Nội dung thử")) }
+        }
+    }
+
+    private func demo(_ item: Item) {
+        NotificationCenter.default.post(name: .init("DIDemo"), object: c)
+        NotificationCenter.default.post(name: .init("DIDemo"), object: item)
+    }
+
+    private func toggle(_ on: Bool) {
+        c.on = on
+        Store.save(c)
+        PipIsland.shared.cfg = c
+        if Store.privileged {
+            if on { start() }
+        } else if on {
+            PipIsland.shared.start(c)
+        } else {
+            PipIsland.shared.stop()
         }
     }
 

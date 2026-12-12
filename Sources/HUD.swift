@@ -30,6 +30,7 @@ final class Live: ObservableObject {
     @Published var counts = [0, 0, 0]   // gọi nhỡ, tin nhắn, thông báo
     private var lastApp = ""
     @Published var picture = UIImage(contentsOfFile: Store.imagePath)
+    @Published var mascotImg = UIImage(contentsOfFile: Store.mascotPath)
     private var ringing = false
     private var timeout: DispatchWorkItem?
 
@@ -59,16 +60,27 @@ final class Live: ObservableObject {
         return CGSize(width: w, height: h)
     }
 
-    init() {
+    private var warned = 101   // mốc pin yếu đã báo gần nhất
+
+    init(preview: Bool = false) {
+        if preview {   // chỉ để xem thử trong app, không nghe hệ thống
+            cfg.y = 8
+            NotificationCenter.default.addObserver(forName: .init("DIDemo"), object: nil, queue: .main) { [self] n in
+                if let c = n.object as? Cfg { cfg = c; cfg.y = 8 }
+                if let i = n.object as? Item { show(i, for: 2.5) }
+            }
+            return
+        }
         UIDevice.current.isBatteryMonitoringEnabled = true
         watch("com.local.di.reload") { [self] _ in
             cfg = Store.load()
             picture = UIImage(contentsOfFile: Store.imagePath)
+            mascotImg = UIImage(contentsOfFile: Store.mascotPath)
             if !cfg.on { exit(0) }
         }
         watch("com.local.di.quit") { _ in exit(0) }
         watch("com.apple.springboard.ringerstate") { [self] s in
-            show(Item(icon: s == 0 ? "bell.slash.fill" : "bell.fill", title: s == 0 ? "Im lặng" : "Chuông"))
+            show(Item(icon: s == 0 ? "bell.slash.fill" : "bell.fill", title: "", side: s == 0 ? "Im lặng" : "Chuông"), for: 1.5)
         }
         NotificationCenter.default.addObserver(forName: .init("DITouch"), object: nil, queue: .main) { [self] n in
             touch(n.userInfo ?? [:])
@@ -115,6 +127,15 @@ final class Live: ObservableObject {
                       side: "\(Int(device.batteryLevel * 100))%"), for: 1)
         }
         charging = plugged
+
+        // Pin yếu: báo ở 20%, 10%, 5%
+        let level = Int((device.batteryLevel * 100).rounded())
+        if plugged || level > 20 {
+            warned = 101
+        } else if level >= 0, let mark = [5, 10, 20].first(where: { level <= $0 }), mark < warned {
+            warned = mark
+            show(Item(icon: "battery.25", title: "Pin yếu", side: "\(level)%"), for: 3)
+        }
 
         let out = AVAudioSession.sharedInstance().currentRoute.outputs.first
         let bt = out?.portType == .bluetoothA2DP || out?.portType == .headphones ? (out?.portName ?? "") : ""
@@ -215,6 +236,7 @@ final class Live: ObservableObject {
         let rect = CGRect(x: (UIScreen.main.bounds.width - s.width) / 2, y: CGFloat(cfg.y),
                           width: s.width, height: s.height)
         if phase == 0 {
+            EyeBrain.shared.touch()
             guard rect.contains(p) else { expanded = false; return }
             down = p
             schedule()
@@ -307,7 +329,11 @@ struct Disc: View {
 }
 
 struct Island: View {
-    @StateObject private var m = Live()
+    @StateObject private var m: Live
+
+    init(preview: Bool = false) {
+        _m = StateObject(wrappedValue: Live(preview: preview))
+    }
 
     var body: some View {
         let s = m.size
@@ -315,9 +341,11 @@ struct Island: View {
                                 radius: m.cfg.shape == 1 ? CGFloat(m.cfg.radius) : min(s.height / 2, 32))
         return VStack(spacing: 4) {
             content
-                .shadow(color: .black, radius: m.cfg.clear ? 2 : 0)
+                .id("\(m.current?.icon ?? "")\(m.expanded)")
+                .transition(.scale(scale: 0.5).combined(with: .opacity))
+                .shadow(color: .black, radius: m.cfg.bgA < 0.5 ? 2 : 0)
                 .frame(width: s.width, height: s.height)
-                .background(shape.fill(Color.black.opacity(m.cfg.clear ? 0.01 : 1)))
+                .background(shape.fill(Color(red: m.cfg.bgR, green: m.cfg.bgG, blue: m.cfg.bgB).opacity(max(0.01, m.cfg.bgA))))
                 .clipShape(shape)
                 .overlay(split, alignment: .trailing)
             bubbles
@@ -327,7 +355,8 @@ struct Island: View {
         .foregroundColor(.white)
         .font(.system(size: 12, weight: .semibold))
         .ignoresSafeArea()
-        .animation(.spring(response: 0.35, dampingFraction: 0.75), value: s)
+        .animation(.spring(response: 0.45, dampingFraction: 0.68), value: s)
+        .animation(.spring(response: 0.45, dampingFraction: 0.68), value: m.current?.icon)
     }
 
     @ViewBuilder private var bubbles: some View {
@@ -358,7 +387,9 @@ struct Island: View {
         if let i = m.current {
             if !i.side.isEmpty {
                 HStack {
-                    Image(systemName: i.icon).foregroundColor(i.icon == "bolt.fill" ? .green : .orange)
+                    Image(systemName: i.icon)
+                        .foregroundColor(i.icon == "bolt.fill" ? .green : (i.icon.hasPrefix("battery") ? .red : .orange))
+                    if !i.title.isEmpty { Text(i.title) }
                     Spacer()
                     Text(i.side)
                 }
@@ -374,7 +405,7 @@ struct Island: View {
                 full(i)
             }
         } else {
-            IdleFace(cfg: m.cfg, image: m.picture)
+            IdleFace(cfg: m.cfg, image: m.picture, mascot: m.mascotImg)
         }
     }
 
