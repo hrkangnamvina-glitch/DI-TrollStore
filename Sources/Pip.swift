@@ -1,5 +1,7 @@
 import SwiftUI
+import UIKit
 import AVFoundation
+import AVKit
 
 // Chế độ cửa sổ nổi (PiP) cho máy không có TrollStore: vẽ từng khung hình rồi đẩy vào AVSampleBufferDisplayLayer
 final class PipIsland: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate {
